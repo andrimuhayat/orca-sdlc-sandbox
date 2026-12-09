@@ -7,12 +7,18 @@ export function memoryStore() {
   const users = [];
   const sessions = new Map(); // tokenHash -> userId
   return {
-    async list() {
-      return rows.map((r) => ({ ...r }));
+    async list({ done } = {}) {
+      return rows.filter((r) => done === undefined || r.done === done).map((r) => ({ ...r }));
     },
     async create(title) {
       const row = { id: next++, title, done: false };
       rows.push(row);
+      return { ...row };
+    },
+    async setDone(id, done) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return null;
+      row.done = done;
       return { ...row };
     },
     // app.js normalizes emails (trim + lowercase), so === matches the pg unique index on lower(email).
@@ -50,19 +56,27 @@ export async function pgStore(env = process.env) {
   await pool.query(
     'CREATE TABLE IF NOT EXISTS todos (id serial PRIMARY KEY, title text NOT NULL, done boolean NOT NULL DEFAULT false)',
   );
+  await pool.query('ALTER TABLE todos ADD COLUMN IF NOT EXISTS done boolean NOT NULL DEFAULT false');
   await pool.query(`CREATE TABLE IF NOT EXISTS users (id serial PRIMARY KEY, email text NOT NULL,
     password_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_key ON users (lower(email))');
   await pool.query(`CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY,
     user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now())`);
   return {
-    async list() {
-      const r = await pool.query('SELECT id, title, done FROM todos ORDER BY id');
+    async list({ done } = {}) {
+      const r = await pool.query(
+        'SELECT id, title, done FROM todos WHERE ($1::boolean IS NULL OR done = $1) ORDER BY id',
+        [done ?? null],
+      );
       return r.rows;
     },
     async create(title) {
       const r = await pool.query('INSERT INTO todos (title) VALUES ($1) RETURNING id, title, done', [title]);
       return r.rows[0];
+    },
+    async setDone(id, done) {
+      const r = await pool.query('UPDATE todos SET done = $2 WHERE id = $1 RETURNING id, title, done', [id, done]);
+      return r.rows[0] ?? null;
     },
     // No SELECT first: the unique index decides a concurrent registration, and its loser gets 23505.
     async createUser(email, passwordHash) {
