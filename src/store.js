@@ -50,6 +50,7 @@ export async function pgStore(env = process.env) {
   await pool.query(
     'CREATE TABLE IF NOT EXISTS todos (id serial PRIMARY KEY, title text NOT NULL, done boolean NOT NULL DEFAULT false)',
   );
+  await pool.query('ALTER TABLE todos ADD COLUMN IF NOT EXISTS done boolean NOT NULL DEFAULT false');
   await pool.query(`CREATE TABLE IF NOT EXISTS users (id serial PRIMARY KEY, email text NOT NULL,
     password_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_key ON users (lower(email))');
