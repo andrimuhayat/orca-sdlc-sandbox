@@ -6,20 +6,23 @@ export function memoryStore() {
   let next = 1;
   const users = [];
   const sessions = new Map(); // tokenHash -> userId
+  // Field by field, never { ...r }: the internal userId must not reach a response.
+  const todo = (r) => ({ id: r.id, title: r.title, done: r.done });
   return {
-    async list({ done } = {}) {
-      return rows.filter((r) => done === undefined || r.done === done).map((r) => ({ ...r }));
+    // As in pgStore: a left-out userId is null and matches only ownerless rows, never all rows.
+    async list({ done, userId = null } = {}) {
+      return rows.filter((r) => r.userId === userId && (done === undefined || r.done === done)).map(todo);
     },
-    async create(title) {
-      const row = { id: next++, title, done: false };
+    async create(title, userId = null) {
+      const row = { id: next++, title, done: false, userId };
       rows.push(row);
-      return { ...row };
+      return todo(row);
     },
-    async setDone(id, done) {
-      const row = rows.find((r) => r.id === id);
+    async setDone(id, done, userId = null) {
+      const row = rows.find((r) => r.id === id && r.userId === userId);
       if (!row) return null;
       row.done = done;
-      return { ...row };
+      return todo(row);
     },
     // app.js normalizes emails (trim + lowercase), so === matches the pg unique index on lower(email).
     async createUser(email, passwordHash) {
@@ -62,20 +65,27 @@ export async function pgStore(env = process.env) {
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_key ON users (lower(email))');
   await pool.query(`CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY,
     user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now())`);
+  // Nullable: rows from before PROJ1-3 keep user_id NULL, "no owner" (docs/adr/PROJ1-3.md §3).
+  await pool.query('ALTER TABLE todos ADD COLUMN IF NOT EXISTS user_id integer REFERENCES users (id)');
+  // Every todo query filters by owner. A left-out userId is null and matches only ownerless rows, never all rows.
   return {
-    async list({ done } = {}) {
+    async list({ done, userId = null } = {}) {
       const r = await pool.query(
-        'SELECT id, title, done FROM todos WHERE ($1::boolean IS NULL OR done = $1) ORDER BY id',
-        [done ?? null],
+        `SELECT id, title, done FROM todos WHERE ($1::boolean IS NULL OR done = $1)
+          AND user_id IS NOT DISTINCT FROM $2::integer ORDER BY id`,
+        [done ?? null, userId],
       );
       return r.rows;
     },
-    async create(title) {
-      const r = await pool.query('INSERT INTO todos (title) VALUES ($1) RETURNING id, title, done', [title]);
+    async create(title, userId = null) {
+      const r = await pool.query('INSERT INTO todos (title, user_id) VALUES ($1, $2) RETURNING id, title, done', [title, userId]);
       return r.rows[0];
     },
-    async setDone(id, done) {
-      const r = await pool.query('UPDATE todos SET done = $2 WHERE id = $1 RETURNING id, title, done', [id, done]);
+    async setDone(id, done, userId = null) {
+      const r = await pool.query(
+        'UPDATE todos SET done = $2 WHERE id = $1 AND user_id IS NOT DISTINCT FROM $3::integer RETURNING id, title, done',
+        [id, done, userId],
+      );
       return r.rows[0] ?? null;
     },
     // No SELECT first: the unique index decides a concurrent registration, and its loser gets 23505.

@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword, newToken, hashToken } from './auth.js';
 const MAX_ID = 2147483647; // Postgres integer max: a larger id cannot exist
 
 export function createApp(store) {
-  // The user of the request's bearer token, or null. PROJ1-3 calls this from the /todos routes.
+  // The user of the request's bearer token, or null.
   async function authenticate(req) {
     const token = bearerToken(req);
     return token === null ? null : store.findSessionUser(hashToken(token));
@@ -16,23 +16,29 @@ export function createApp(store) {
         return send(res, 200, { status: 'ok' });
       }
       if (req.method === 'GET' && url.pathname === '/todos') {
+        const user = await authenticate(req);
+        if (!user) return unauthorized(res);
         const filter = url.searchParams.getAll('done');
         if (filter.length > 1 || (filter.length === 1 && filter[0] !== 'true' && filter[0] !== 'false')) {
           return send(res, 400, error('invalid_done', 'done must be true or false'));
         }
         const done = filter.length === 1 ? filter[0] === 'true' : undefined;
-        return send(res, 200, { items: await store.list({ done }) });
+        return send(res, 200, { items: await store.list({ done, userId: user.id }) });
       }
       if (req.method === 'POST' && url.pathname === '/todos') {
+        const user = await authenticate(req);
+        if (!user) return unauthorized(res);
         const body = await readJson(req);
         const title = typeof body?.title === 'string' ? body.title.trim() : '';
         if (!title || title.length > 200) {
           return send(res, 400, error('invalid_title', 'title must be 1 to 200 characters'));
         }
-        return send(res, 201, await store.create(title));
+        return send(res, 201, await store.create(title, user.id));
       }
       const todoPath = req.method === 'PATCH' ? /^\/todos\/([^/]+)$/.exec(url.pathname) : null;
       if (todoPath) {
+        const user = await authenticate(req);
+        if (!user) return unauthorized(res);
         const id = /^[1-9]\d{0,9}$/.test(todoPath[1]) ? Number(todoPath[1]) : NaN;
         if (!(id <= MAX_ID)) {
           return send(res, 404, error('not_found', 'no such todo'));
@@ -41,7 +47,7 @@ export function createApp(store) {
         if (typeof body?.done !== 'boolean') {
           return send(res, 400, error('invalid_done', 'done must be true or false'));
         }
-        const todo = await store.setDone(id, body.done);
+        const todo = await store.setDone(id, body.done, user.id);
         if (!todo) {
           return send(res, 404, error('not_found', 'no such todo'));
         }
