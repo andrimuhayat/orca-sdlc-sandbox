@@ -194,6 +194,27 @@ test('a password sent split inside a multibyte character registers, then logs in
 
 test('POST /todos decodes a body split inside a multibyte character', () =>
   withServer(async (base, server) => {
-    const res = await send(base, 'POST', '/todos', { body: { title: 'kafé' }, split: server });
+    await register(base, ani);
+    const { token } = (await login(base, ani)).body;
+    const res = await send(base, 'POST', '/todos', { headers: authorization(`Bearer ${token}`), body: { title: 'kafé' }, split: server });
     assert.deepEqual([res.status, res.body], [201, { id: 1, title: 'kafé', done: false }]);
+  }));
+
+test('GET, POST and PATCH /todos answer 401 unauthorized before any other check, and change nothing, without a valid token', () =>
+  withServer(async (base) => {
+    await register(base, ani);
+    const [ended, token] = [(await login(base, ani)).body.token, (await login(base, ani)).body.token];
+    assert.equal((await logout(base, `Bearer ${ended}`)).status, 204);
+    const kept = await send(base, 'POST', '/todos', { headers: authorization(`Bearer ${token}`), body: { title: 'kept' } });
+    assert.equal(kept.status, 201);
+    const requests = [['GET', '/todos'], ['GET', '/todos?done=bogus'], ['POST', '/todos', { title: 'new' }],
+      ['POST', '/todos', { title: ' ' }], ['POST', '/todos', '{bad'], ['POST', '/todos', JSON.stringify({ title: 'a'.repeat(10_001) })],
+      ['PATCH', '/todos/1', { done: true }], ['PATCH', '/todos/1', { done: 'x' }], ['PATCH', '/todos/abc', { done: true }], ['PATCH', '/todos/1', '{bad']];
+    const headerSets = [[], [''], ['Bearer'], [`Basic ${token}`], [`Bearer ${'A'.repeat(43)}`], [`Bearer ${ended}`],
+      [`Bearer ${token}`, `Bearer ${token}`]];
+    for (const values of headerSets) for (const [method, path, body] of requests) {
+      assertError(await send(base, method, path, { headers: authorization(...values), body }), 401, 'unauthorized', `${method} ${path} ${label(values)}`);
+    }
+    const list = await send(base, 'GET', '/todos', { headers: authorization(`bearer   ${token}`) });
+    assert.deepEqual([list.status, list.body], [200, { items: [{ id: 1, title: 'kept', done: false }] }]);
   }));
