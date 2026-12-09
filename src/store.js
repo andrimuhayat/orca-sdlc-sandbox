@@ -15,6 +15,12 @@ export function memoryStore() {
       rows.push(row);
       return { ...row };
     },
+    async setDone(id, done) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return null;
+      row.done = done;
+      return { ...row };
+    },
     // app.js normalizes emails (trim + lowercase), so === matches the pg unique index on lower(email).
     async createUser(email, passwordHash) {
       if (users.some((u) => u.email === email)) return null;
@@ -64,6 +70,10 @@ export async function pgStore(env = process.env) {
     async create(title) {
       const r = await pool.query('INSERT INTO todos (title) VALUES ($1) RETURNING id, title, done', [title]);
       return r.rows[0];
+    },
+    async setDone(id, done) {
+      const r = await pool.query('UPDATE todos SET done = $2 WHERE id = $1 RETURNING id, title, done', [id, done]);
+      return r.rows[0] ?? null;
     },
     // No SELECT first: the unique index decides a concurrent registration, and its loser gets 23505.
     async createUser(email, passwordHash) {

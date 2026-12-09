@@ -1,5 +1,6 @@
 // HTTP routing for the todo API. Data access lives in store.js.
 import { hashPassword, verifyPassword, newToken, hashToken } from './auth.js';
+const MAX_ID = 2147483647; // Postgres integer max: a larger id cannot exist
 
 export function createApp(store) {
   // The user of the request's bearer token, or null. PROJ1-3 calls this from the /todos routes.
@@ -24,6 +25,22 @@ export function createApp(store) {
           return send(res, 400, error('invalid_title', 'title must be 1 to 200 characters'));
         }
         return send(res, 201, await store.create(title));
+      }
+      const todoPath = req.method === 'PATCH' ? /^\/todos\/([^/]+)$/.exec(url.pathname) : null;
+      if (todoPath) {
+        const id = /^[1-9]\d{0,9}$/.test(todoPath[1]) ? Number(todoPath[1]) : NaN;
+        if (!(id <= MAX_ID)) {
+          return send(res, 404, error('not_found', 'no such todo'));
+        }
+        const body = await readJson(req);
+        if (typeof body?.done !== 'boolean') {
+          return send(res, 400, error('invalid_done', 'done must be true or false'));
+        }
+        const todo = await store.setDone(id, body.done);
+        if (!todo) {
+          return send(res, 404, error('not_found', 'no such todo'));
+        }
+        return send(res, 200, todo);
       }
       if (req.method === 'POST' && url.pathname === '/users') {
         const { email, password } = fields(await readJson(req));

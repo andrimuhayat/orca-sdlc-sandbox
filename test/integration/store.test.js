@@ -47,3 +47,16 @@ test('pgStore gives existing rows done false when the table lacks the column', a
     await second.close();
   }
 });
+
+test('pgStore.setDone returns the updated todo and null for an unknown id', async () => {
+  await store.reset();
+  const { id } = await store.create('pg item');
+  assert.deepEqual(await store.setDone(id, true), { id, title: 'pg item', done: true });
+  assert.equal(await store.setDone(id + 1, true), null);
+  const reopened = await pgStore();
+  try {
+    assert.deepEqual(await reopened.list(), [{ id, title: 'pg item', done: true }]);
+  } finally {
+    await reopened.close();
+  }
+});

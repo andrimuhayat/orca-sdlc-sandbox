@@ -24,3 +24,31 @@ test('a todo created over HTTP is stored and listed', async () => {
   const list = await (await fetch(`${base}/todos`)).json();
   assert.deepEqual(list.items.map((t) => t.title), ['e2e item']);
 });
+
+const patch = (id, body) =>
+  fetch(`${base}/todos/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body });
+
+test('PATCH /todos/:id marks a stored todo as done', async () => {
+  await app.store.reset();
+  const created = await (
+    await fetch(`${base}/todos`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'e2e done item' }),
+    })
+  ).json();
+  const res = await patch(created.id, JSON.stringify({ done: true }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { id: created.id, title: 'e2e done item', done: true });
+  const missing = await patch(created.id + 1, JSON.stringify({ done: true }));
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: { code: 'not_found', message: 'no such todo' } });
+});
+
+test('PATCH /todos/abc and /todos/2147483648 give 404 not_found', async () => {
+  for (const id of ['abc', '2147483648']) {
+    const res = await patch(id, JSON.stringify({ done: true }));
+    assert.equal(res.status, 404, id);
+    assert.deepEqual(await res.json(), { error: { code: 'not_found', message: 'no such todo' } });
+  }
+});
