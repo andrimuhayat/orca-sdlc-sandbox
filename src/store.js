@@ -62,20 +62,27 @@ export async function pgStore(env = process.env) {
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_key ON users (lower(email))');
   await pool.query(`CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY,
     user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now())`);
+  // Nullable: rows from before PROJ1-3 keep user_id NULL, "no owner" (docs/adr/PROJ1-3.md §3).
+  await pool.query('ALTER TABLE todos ADD COLUMN IF NOT EXISTS user_id integer REFERENCES users (id)');
+  // Every todo query filters by owner. A left-out userId is null and matches only ownerless rows, never all rows.
   return {
-    async list({ done } = {}) {
+    async list({ done, userId = null } = {}) {
       const r = await pool.query(
-        'SELECT id, title, done FROM todos WHERE ($1::boolean IS NULL OR done = $1) ORDER BY id',
-        [done ?? null],
+        `SELECT id, title, done FROM todos WHERE ($1::boolean IS NULL OR done = $1)
+          AND user_id IS NOT DISTINCT FROM $2::integer ORDER BY id`,
+        [done ?? null, userId],
       );
       return r.rows;
     },
-    async create(title) {
-      const r = await pool.query('INSERT INTO todos (title) VALUES ($1) RETURNING id, title, done', [title]);
+    async create(title, userId = null) {
+      const r = await pool.query('INSERT INTO todos (title, user_id) VALUES ($1, $2) RETURNING id, title, done', [title, userId]);
       return r.rows[0];
     },
-    async setDone(id, done) {
-      const r = await pool.query('UPDATE todos SET done = $2 WHERE id = $1 RETURNING id, title, done', [id, done]);
+    async setDone(id, done, userId = null) {
+      const r = await pool.query(
+        'UPDATE todos SET done = $2 WHERE id = $1 AND user_id IS NOT DISTINCT FROM $3::integer RETURNING id, title, done',
+        [id, done, userId],
+      );
       return r.rows[0] ?? null;
     },
     // No SELECT first: the unique index decides a concurrent registration, and its loser gets 23505.
