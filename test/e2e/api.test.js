@@ -82,3 +82,16 @@ test('GET /todos?done= filters stored todos by their done state', async () => {
   assert.deepEqual(await get('?done=false'), { items: [{ id: 1, title: 'e2e open', done: false }] });
   assert.deepEqual((await get('')).items.map((t) => t.id), [1, 2]);
 });
+
+test('a todo row without an owner is listed for no user and PATCH on it gives 404', async () => {
+  await app.store.reset();
+  const legacy = await app.store.create('e2e ownerless');
+  for (const token of [await signIn(), await signIn()]) {
+    const list = await (await fetch(`${base}/todos`, { headers: auth(token) })).json();
+    assert.deepEqual(list, { items: [] });
+    const res = await patch(legacy.id, '{"done":true}', token);
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: { code: 'not_found', message: 'no such todo' } });
+  }
+  assert.deepEqual(await app.store.list(), [{ id: legacy.id, title: 'e2e ownerless', done: false }]);
+});

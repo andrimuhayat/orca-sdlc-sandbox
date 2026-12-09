@@ -6,20 +6,23 @@ export function memoryStore() {
   let next = 1;
   const users = [];
   const sessions = new Map(); // tokenHash -> userId
+  // Field by field, never { ...r }: the internal userId must not reach a response.
+  const todo = (r) => ({ id: r.id, title: r.title, done: r.done });
   return {
-    async list({ done } = {}) {
-      return rows.filter((r) => done === undefined || r.done === done).map((r) => ({ ...r }));
+    // As in pgStore: a left-out userId is null and matches only ownerless rows, never all rows.
+    async list({ done, userId = null } = {}) {
+      return rows.filter((r) => r.userId === userId && (done === undefined || r.done === done)).map(todo);
     },
-    async create(title) {
-      const row = { id: next++, title, done: false };
+    async create(title, userId = null) {
+      const row = { id: next++, title, done: false, userId };
       rows.push(row);
-      return { ...row };
+      return todo(row);
     },
-    async setDone(id, done) {
-      const row = rows.find((r) => r.id === id);
+    async setDone(id, done, userId = null) {
+      const row = rows.find((r) => r.id === id && r.userId === userId);
       if (!row) return null;
       row.done = done;
-      return { ...row };
+      return todo(row);
     },
     // app.js normalizes emails (trim + lowercase), so === matches the pg unique index on lower(email).
     async createUser(email, passwordHash) {

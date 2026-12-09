@@ -23,7 +23,7 @@ export function createApp(store) {
           return send(res, 400, error('invalid_done', 'done must be true or false'));
         }
         const done = filter.length === 1 ? filter[0] === 'true' : undefined;
-        return send(res, 200, { items: await store.list({ done }) });
+        return send(res, 200, { items: await store.list({ done, userId: user.id }) });
       }
       if (req.method === 'POST' && url.pathname === '/todos') {
         const user = await authenticate(req);
@@ -33,7 +33,7 @@ export function createApp(store) {
         if (!title || title.length > 200) {
           return send(res, 400, error('invalid_title', 'title must be 1 to 200 characters'));
         }
-        return send(res, 201, await store.create(title));
+        return send(res, 201, await store.create(title, user.id));
       }
       const todoPath = req.method === 'PATCH' ? /^\/todos\/([^/]+)$/.exec(url.pathname) : null;
       if (todoPath) {
@@ -47,7 +47,7 @@ export function createApp(store) {
         if (typeof body?.done !== 'boolean') {
           return send(res, 400, error('invalid_done', 'done must be true or false'));
         }
-        const todo = await store.setDone(id, body.done);
+        const todo = await store.setDone(id, body.done, user.id);
         if (!todo) {
           return send(res, 404, error('not_found', 'no such todo'));
         }

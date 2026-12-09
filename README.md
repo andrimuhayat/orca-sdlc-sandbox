@@ -12,7 +12,7 @@ npm ci && npm test && npm run test:e2e
 
 Todos are `{"id": number, "title": string, "done": boolean}`. New todos have `done` false.
 
-The three `/todos` routes need `Authorization: Bearer <token>`. To get a token, `POST /users` with `{"email": "...", "password": "..."}`, then `POST /sessions` with the same body, which returns `{"token": "..."}`. Without a valid token they answer 401 `unauthorized`.
+The three `/todos` routes need `Authorization: Bearer <token>`. To get a token, `POST /users` with `{"email": "...", "password": "..."}`, then `POST /sessions` with the same body, which returns `{"token": "..."}`. Without a valid token they answer 401 `unauthorized`. A todo belongs to the user whose token created it: `GET /todos` lists only the caller's todos, and another user's todo id gives 404 `not_found`.
 
 - `GET /todos[?done=true|false]`: list todos as `{"items":[...]}`, all of them or only the done or open ones.
 - `POST /todos` with `{"title": "..."}`: create a todo, 201.

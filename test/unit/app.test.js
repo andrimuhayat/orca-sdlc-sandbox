@@ -149,3 +149,35 @@ test('GET /todos gives 400 invalid_done for any other done value', () =>
       assert.deepEqual(await res.json(), { error: { code: 'invalid_done', message: 'done must be true or false' } });
     }
   }));
+
+test("GET /todos lists only the caller's todos in id order, also with ?done=, in every session of that user", () =>
+  withServer(async (base) => {
+    const [ani, budi, cici] = [await signIn(base), await signIn(base, 'budi@example.test'), await signIn(base, 'cici@example.test')];
+    for (const [title, token] of [['ani open', ani], ['budi open', budi], ['ani done', ani]]) await post(base, JSON.stringify({ title }), token);
+    const again = await signIn(base); // second login of the same user
+    assert.equal((await patch(base, '3', '{"done":true}', again)).status, 200);
+    const get = async (q, token) => (await fetch(`${base}/todos${q}`, { headers: auth(token) })).json();
+    const [open, done] = [{ id: 1, title: 'ani open', done: false }, { id: 3, title: 'ani done', done: true }];
+    for (const token of [ani, again]) {
+      assert.deepEqual(await get('', token), { items: [open, done] });
+      assert.deepEqual(await get('?done=true', token), { items: [done] });
+      assert.deepEqual(await get('?done=false', token), { items: [open] });
+    }
+    assert.deepEqual(await get('', budi), { items: [{ id: 2, title: 'budi open', done: false }] });
+    assert.deepEqual(await get('?done=true', budi), { items: [] });
+    assert.deepEqual(await get('', cici), { items: [] });
+  }));
+
+test("PATCH /todos/:id on another user's todo answers like an unknown id and leaves the todo unchanged", () =>
+  withServer(async (base) => {
+    const [ani, budi] = [await signIn(base), await signIn(base, 'budi@example.test')];
+    await post(base, JSON.stringify({ title: 'ani open' }), ani); // id 1; id 2 does not exist
+    for (const body of ['{"done":true}', '{"done":"x"}']) {
+      const [foreign, unknown] = [await patch(base, '1', body, budi), await patch(base, '2', body, budi)];
+      assert.deepEqual([foreign.status, await foreign.json()], [unknown.status, await unknown.json()], body);
+    }
+    const res = await patch(base, '1', '{"done":true}', budi);
+    assert.deepEqual([res.status, await res.json()], [404, { error: { code: 'not_found', message: 'no such todo' } }]);
+    assert.deepEqual(await (await fetch(`${base}/todos`, { headers: auth(ani) })).json(),
+      { items: [{ id: 1, title: 'ani open', done: false }] });
+  }));
