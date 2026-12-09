@@ -7,8 +7,8 @@ export function memoryStore() {
   const users = [];
   const sessions = new Map(); // tokenHash -> userId
   return {
-    async list() {
-      return rows.map((r) => ({ ...r }));
+    async list({ done } = {}) {
+      return rows.filter((r) => done === undefined || r.done === done).map((r) => ({ ...r }));
     },
     async create(title) {
       const row = { id: next++, title, done: false };
@@ -63,8 +63,11 @@ export async function pgStore(env = process.env) {
   await pool.query(`CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY,
     user_id integer NOT NULL REFERENCES users (id) ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now())`);
   return {
-    async list() {
-      const r = await pool.query('SELECT id, title, done FROM todos ORDER BY id');
+    async list({ done } = {}) {
+      const r = await pool.query(
+        'SELECT id, title, done FROM todos WHERE ($1::boolean IS NULL OR done = $1) ORDER BY id',
+        [done ?? null],
+      );
       return r.rows;
     },
     async create(title) {

@@ -106,3 +106,28 @@ test('other methods on /todos/:id and PATCH /todos return 404 no such route', ()
       assert.deepEqual(await res.json(), { error: { code: 'not_found', message: 'no such route' } });
     }
   }));
+
+test('GET /todos filters by the done parameter', () =>
+  withServer(async (base) => {
+    for (const title of ['a', 'b', 'c']) await post(base, JSON.stringify({ title }));
+    await patch(base, '2', JSON.stringify({ done: true }));
+    const get = async (q) => (await fetch(`${base}/todos${q}`)).json();
+    assert.deepEqual(await get('?done=true'), { items: [{ id: 2, title: 'b', done: true }] });
+    assert.deepEqual(await get('?done=false'), {
+      items: [
+        { id: 1, title: 'a', done: false },
+        { id: 3, title: 'c', done: false },
+      ],
+    });
+    assert.deepEqual((await get('')).items.map((t) => t.id), [1, 2, 3]);
+  }));
+
+test('GET /todos gives 400 invalid_done for any other done value', () =>
+  withServer(async (base) => {
+    await post(base, JSON.stringify({ title: 'a' }));
+    for (const q of ['done=', 'done=1', 'done=TRUE', 'done=yes', 'done=true&done=false', 'done=true&done=true']) {
+      const res = await fetch(`${base}/todos?${q}`);
+      assert.equal(res.status, 400, q);
+      assert.deepEqual(await res.json(), { error: { code: 'invalid_done', message: 'done must be true or false' } });
+    }
+  }));

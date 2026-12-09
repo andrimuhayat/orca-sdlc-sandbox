@@ -16,7 +16,12 @@ export function createApp(store) {
         return send(res, 200, { status: 'ok' });
       }
       if (req.method === 'GET' && url.pathname === '/todos') {
-        return send(res, 200, { items: await store.list() });
+        const filter = url.searchParams.getAll('done');
+        if (filter.length > 1 || (filter.length === 1 && filter[0] !== 'true' && filter[0] !== 'false')) {
+          return send(res, 400, error('invalid_done', 'done must be true or false'));
+        }
+        const done = filter.length === 1 ? filter[0] === 'true' : undefined;
+        return send(res, 200, { items: await store.list({ done }) });
       }
       if (req.method === 'POST' && url.pathname === '/todos') {
         const body = await readJson(req);

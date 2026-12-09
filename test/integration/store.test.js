@@ -60,3 +60,13 @@ test('pgStore.setDone returns the updated todo and null for an unknown id', asyn
     await reopened.close();
   }
 });
+
+test('pgStore.list filters by done', async () => {
+  await store.reset();
+  const open = await store.create('open item');
+  const closed = await store.create('done item');
+  await store.setDone(closed.id, true);
+  assert.deepEqual(await store.list({ done: true }), [{ id: 2, title: 'done item', done: true }]);
+  assert.deepEqual(await store.list({ done: false }), [{ id: 1, title: 'open item', done: false }]);
+  assert.deepEqual(await store.list(), [open, { ...closed, done: true }]);
+});

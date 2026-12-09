@@ -52,3 +52,19 @@ test('PATCH /todos/abc and /todos/2147483648 give 404 not_found', async () => {
     assert.deepEqual(await res.json(), { error: { code: 'not_found', message: 'no such todo' } });
   }
 });
+
+test('GET /todos?done= filters stored todos by their done state', async () => {
+  await app.store.reset();
+  for (const title of ['e2e open', 'e2e done']) {
+    await fetch(`${base}/todos`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+  }
+  await patch(2, JSON.stringify({ done: true }));
+  const get = async (q) => (await fetch(`${base}/todos${q}`)).json();
+  assert.deepEqual(await get('?done=true'), { items: [{ id: 2, title: 'e2e done', done: true }] });
+  assert.deepEqual(await get('?done=false'), { items: [{ id: 1, title: 'e2e open', done: false }] });
+  assert.deepEqual((await get('')).items.map((t) => t.id), [1, 2]);
+});
